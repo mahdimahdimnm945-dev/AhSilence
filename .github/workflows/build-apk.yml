@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Debug APK
+    name: Build AhSilence
     runs-on: ubuntu-latest
 
     steps:
@@ -26,19 +26,55 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
 
-      - name: Grant execute permission
+      - name: Fix Dependency Compatibility
+        run: |
+          sed -i \
+            -e 's/^compileSdk = "36"$/compileSdk = "35"/' \
+            -e 's/^lifecycleRuntimeKtx = "2.11.0"$/lifecycleRuntimeKtx = "2.10.0"/' \
+            -e 's/^viewmodelCompose = "2.8.3"$/viewmodelCompose = "2.10.0"/' \
+            gradle/libs.versions.toml
+
+          echo "=== Build Configuration ==="
+          grep -E '^(agp|kotlin|compileSdk|lifecycleRuntimeKtx|viewmodelCompose|ndk|cmake) = ' gradle/libs.versions.toml
+
+      - name: Accept Licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install Android Dependencies
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.1.12297006" \
+            "cmake;3.22.1"
+
+      - name: Prepare Gradle
         run: chmod +x ./gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew clean assembleDebug --stacktrace --no-daemon
+      - name: Build APK
+        run: |
+          set -o pipefail
+          ./gradlew clean :app:assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            --console=plain 2>&1 | tee build.log
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: AhSilence-debug
+          name: AhSilence-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload Build Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AhSilence-Build-Log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
